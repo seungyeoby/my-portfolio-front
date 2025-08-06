@@ -22,7 +22,6 @@ interface ChecklistCard {
   created_at: string
   items: { checked: boolean }[]
 }
-
 const formatShortDate = (iso: string) => {
   try {
     const d = new Date(iso)
@@ -93,7 +92,7 @@ console.log(username)
           .map((c: any) => ({
             ...c,
             items: Array.isArray(c.items)
-              ? c.items.map((it: any) => ({ checked: !!it.checked }))
+              ? c.items.map(it => ({ checked: !!it.checked }))
               : [],
           }))
         setChecklists(mine)
@@ -130,7 +129,6 @@ console.log(username, "->유저네임")
     setModalOpen(false)
     setCurrent(null)
   }
-
   return (
     <div className="max-w-[1320px] mx-auto p-6">
       <h3 className="text-[40px] font-bold mb-8">My Page</h3>
@@ -157,7 +155,6 @@ console.log(username, "->유저네임")
             </div>
           </div>
         </div>
-
         {/* 오른쪽 전체 */}
         <div className="flex-1 flex flex-col gap-6">
           {/* 내가 작성한 체크리스트 */}
@@ -220,7 +217,6 @@ console.log(username, "->유저네임")
               </div>
             )}
           </div>
-
           {/* 공유 / 후기 섹션 */}
           <div className="flex gap-6">
             <div className="w-1/2 border-2 border-gray-800 p-6 rounded-lg">
@@ -238,7 +234,6 @@ console.log(username, "->유저네임")
           </div>
         </div>
       </div>
-
       {/* 모달 */}
       {modalOpen && current && (
         <div
