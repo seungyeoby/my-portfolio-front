@@ -29,7 +29,6 @@ export default function Login() {
     try {
       const res = await fetch("http://localhost:4000/auth/sign-in", {
         method: "POST",
-        credentials: "include", 
         headers: { "Content-Type": "application/json" },
         credentials: "include",  // 쿠키 전달/수신을 위해 include 설정
         body: JSON.stringify(form),

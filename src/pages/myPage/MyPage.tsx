@@ -10,6 +10,8 @@ import { MyReviews } from '../../components/reviews/MyReviews'
 
 
 
+
+
 // import {  DUMMY_CHECKLISTS, ChecklistCard } from '../../data/categories'
 interface ChecklistCard {
   checklist_id: number
@@ -35,6 +37,7 @@ const formatShortDate = (iso: string) => {
 }
 
 const MyPage: React.FC = () => {
+  
   const navigate = useNavigate()
 
   // --- 1) 로그인 시 localStorage.setItem('userId', ...) 에서 읽어오기
@@ -42,10 +45,12 @@ const MyPage: React.FC = () => {
     () => {
        return Number(Cookies.get('userId') || 0);
     })
+    console.log(userId, "<-유저 아이디")
   // --- 2) 사용자 이름도 한 번 읽어서, 없으면 '손님'
  const [username] = useState<string>(() => {
     return Cookies.get('nickname') || '손님';
   });
+  console.log(username, "<-유저 닉네임")
 
   // 체크리스트 목록 상태
   // const [checklists, setChecklists] = useState<ChecklistCard[]>([])
