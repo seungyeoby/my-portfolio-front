@@ -13,6 +13,8 @@ export interface Item {
 
 export type RawCategory = ApiCategory
 
+
+
 interface ChecklistEditorProps {
   initialTitle: string
   initialStartDate: string

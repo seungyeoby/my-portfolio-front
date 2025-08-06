@@ -8,17 +8,6 @@ import { TravelStatusBadge } from '../../components/TravelStatusBadge'
 import { MyCheckList } from '../../components/reviews/MyCheckList'
 import { MyReviews } from '../../components/reviews/MyReviews'
 
-import { SummaryModal } from '../../components/checkList/SummaryCard'
-
-
-  const [summaryOpen, setSummaryOpen] = useState(false)
-  const [summaryItems, setSummaryItems] = useState<string[]>([])
-  const [summaryTitle, setSummaryTitle] = useState('')
-  const [summaryDate, setSummaryDate] = useState('')
-
-  // 상세 팝업
-  const [detailOpen, setDetailOpen] = useState(false)
-  const [detailName, setDetailName] = useState('')
 
 
 // import {  DUMMY_CHECKLISTS, ChecklistCard } from '../../data/categories'
@@ -117,7 +106,7 @@ console.log(username)
     fetchMyChecklists()
   }, [userId])
 console.log(username, "->유저네임")
-console.log(userId, "->유저아이디")
+console.log(username, "->유저네임")
   
 
   //   useEffect(() => {
@@ -134,14 +123,8 @@ console.log(userId, "->유저아이디")
 
   // 모달 열기/닫기
   const openModal = (card: ChecklistCard) => {
-    setSummaryTitle(card.title)
-      setSummaryDate(
-         `${formatShortDate(card.travel_start)} ~ ${formatShortDate(card.travel_end)}`
-        )
-        setSummaryItems(card.items.map((it: any) => it.checked ? it.text : it.text))
     setCurrent(card)
     setModalOpen(true)
-    setSummaryOpen(true)
   }
   const closeModal = () => {
     setModalOpen(false)
@@ -153,7 +136,7 @@ console.log(userId, "->유저아이디")
       <h3 className="text-[40px] font-bold mb-8">My Page</h3>
       <div className="flex gap-8">
         {/* 왼쪽 패널 */}
-        <div className="border-2 border-gray-800 w-[200px] h-[500px]p-5 rounded-lg">
+        <div className="border-2 border-gray-800 w-[200px] h-[400px] p-5 rounded-lg">
           <div className="flex flex-col items-center">
             <div className="w-36 h-36 bg-gray-400 rounded-xl mb-4" />
             <p className="text-2xl font-bold text-center mb-2">

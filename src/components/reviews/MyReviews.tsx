@@ -41,16 +41,38 @@ export function MyReviews() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  // useEffect(() => {
+  //   const fetchReviews = async () => {
+  //     setLoading(true);
+  //     try {
+  //       // withCredentials: true 로 HttpOnly 쿠키 자동 포함
+  //         const res = await axios.get<{ reviews: ReviewItem[] }>(
+  //         '/my/items-reviews',
+  //         { withCredentials: true }
+  //       );
+  //       setData(res.data.reviews);
+  //       setError(null);
+  //     } catch (e: any) {
+  //       console.error('fetchReviews 에러', e);
+  //       setError(e.response?.data?.message || '불러오는 중 오류가 발생했습니다.');
+  //     } finally {
+  //       setLoading(false);
+  //     }
+  //   };
+
+  //   fetchReviews();
+  // }, []);
+  
+    useEffect(() => {
     const fetchReviews = async () => {
       setLoading(true);
       try {
         // withCredentials: true 로 HttpOnly 쿠키 자동 포함
           const res = await axios.get<{ reviews: ReviewItem[] }>(
-          '/my/items-reviews',
+          '/item-reviews',
           { withCredentials: true }
         );
-        setData(res.data.reviews);
+        setData(Array.isArray(res.data) ? res.data : []);
         setError(null);
       } catch (e: any) {
         console.error('fetchReviews 에러', e);
@@ -62,6 +84,8 @@ export function MyReviews() {
 
     fetchReviews();
   }, []);
+
+
 
   if (loading)
     return <div className="py-6 text-center text-sm">불러오는 중...</div>;

@@ -304,28 +304,42 @@ export default function MakeCheckList() {
         return
       }
       // 1) selectedItems → API 스펙 items 배열 생성
-      const payloadItems = selectedItems.map(sel => {
-        for (const cat of LOCAL_CATEGORIES) {
-          const found = cat.items.find(it => it.itemLabel === sel.itemLabel)
-          if (found && found.itemId != null) {
-            return {
-              itemId: found.itemId,
-              packingBag: 'HAND' as const,
-            }
+      // const payloadItems = selectedItems.map(sel => {
+      //   for (const cat of LOCAL_CATEGORIES) {
+      //     const found = cat.items.find(it => it.itemLabel === sel.itemLabel)
+      //     if (found && found.itemId != null) {
+      //       return {
+      //         itemId: found.itemId,
+      //         packingBag: 'HAND' as const,
+      //       }
+      //     }
+      //   }
+      //   return { itemId: null, packingBag: 'HAND' as const }
+      // })
+
+    const payloadItems = selectedItems.map(sel => {
+      for (const cat of LOCAL_CATEGORIES) {
+        const found = cat.items.find(it => it.itemLabel === sel.itemLabel)
+        if (found && found.itemId != null) {
+          return {
+            itemId: found.itemId,           // ← itemId → item
+            packingBag: 'HAND' as const,
           }
-        }
-        return { itemId: null, packingBag: 'HAND' as const }
-      })
+        }}
+      // 만약 itemId가 없는 경우엔 null 반환 후 필터링
+      console.warn('⚠️ itemId를 찾을 수 없습니다:', sel.itemLabel)
+          return null
+        }).filter((x): x is { itemId: number; packingBag: 'HAND' } => x !== null)
       // 2) 전체 페이로드
       const payload = {
-        userId: 1,
+
         title: data.title,
         cityId: city.cityId,
-        travelType: 'ACTIVITY',
         travelStart: `${data.startDate}T00:00:00.000Z`,
         travelEnd: `${data.endDate}T00:00:00.000Z`,
         items: payloadItems,
       }
+        // travelType:
     console.log(':앞쪽_화살표: payloadItems:', payloadItems)
     console.log(':앞쪽_화살표: payload 전체:', payload)
       try {
@@ -333,18 +347,21 @@ export default function MakeCheckList() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${localStorage.getItem('jwt')}`,
+            // Authorization: `Bearer ${localStorage.getItem('jwt')}`,
           },
+          credentials : 'include',
           body: JSON.stringify(payload),
         })
         alert('체크리스트 생성 완료')
-        navigate('/mypage')
+        console.log(payload)
+        // navigate('/mypage')
       } catch (err: any) {
         alert('생성 실패: ' + err.message)
       }
     },
     [city, catalogLoading, selectedItems, navigate]
   )
+
   // 13. editor 모드 렌더링
   if (showEditor && editorData) {
     const cats: ApiCategory[] = apiRecommendedRaw.length > 0
