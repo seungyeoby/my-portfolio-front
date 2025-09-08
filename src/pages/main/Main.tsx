@@ -1,67 +1,80 @@
-// src/components/Main.tsx
-import React from 'react';
-import SlideBar from '../../components/slideBar/SlideBar';
-import { Link } from 'react-router-dom';
-import ExchangeRate from '../../hooks/ExchangeRate';
-import WeatherCard from '../../components/weather/WeatherCard';
-import TopReviews from '../../components/ranking/TopReviews';
+import React from "react";
+import { Link } from "react-router-dom";
+
+import SlideBar from "../../components/slideBar/SlideBar";
+import ExchangeRate from "../../hooks/ExchangeRate";
+import WeatherCard from "../../components/weather/WeatherCard";
+import TopReviews from "../../components/ranking/TopReviews";
+import FavoritesPreview from "../../components/favorite/FavoritesPreview"; // ✅ 추가 경로 확인
+
+const cardCls = "rounded-2xl border border-gray-200 bg-white shadow-sm";
+
+const sectionTitle = (label: string, to?: string) => (
+  <div className="flex items-center justify-between">
+    {to ? (
+      <Link
+        to={to}
+        className="text-xl md:text-2xl font-extrabold tracking-tight hover:underline"
+      >
+        {label} <span className="ml-1">▸</span>
+      </Link>
+    ) : (
+      <h2 className="text-xl md:text-2xl font-extrabold tracking-tight">{label}</h2>
+    )}
+  </div>
+);
 
 const Main: React.FC = () => {
   return (
-    <div className="max-w-[1320px] mx-auto px-4 py-10 space-y-12">
-
+    <div className="max-w-[1320px] mx-auto px-4 py-8 md:py-10 space-y-10 md:space-y-12">
       {/* 배너 */}
-      <div>
+      <section className={`${cardCls} overflow-hidden`}>
         <SlideBar />
-      </div>
+      </section>
 
-      {/* 추천 물품 & 찜목록 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      {/* 추천 물품 + 찜 목록 */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
         {/* 추천 물품 */}
-        <div className="bg-white rounded-lg shadow p-6">
-          <Link to="/Review" className="text-2xl font-bold hover:underline">
-            추천 물품 ▸
-          </Link>
-          <div className="mt-4 min-h-[180px]">
+        <div className={` p-6 flex flex-col`}>
+          {sectionTitle("추천 물품", "/review")}
+          <div className="mt-4 flex-1 min-h-[220px]">
             <TopReviews />
           </div>
         </div>
 
-        {/* 찜목록 */}
-        <div className="bg-white rounded-lg shadow p-6 ">
-          <Link to="/Record" className="text-2xl font-bold hover:underline">
-            찜목록 ▸
-          </Link>
-          <div className="mt-4 min-h-[180px]">
-            {/* 실제 컨텐츠로 대체 */}
-            <p className="text-gray-500">아직 찜한 목록이 없습니다.</p>
+        {/* 찜 목록 */}
+        <div className={` p-6 flex flex-col`}>
+          {sectionTitle("찜 목록", "/record")}
+          <div className="mt-4 flex-1 min-h-[220px]">
+            {/* ✅ 여기만 교체 */}
+            <FavoritesPreview limit={5} />
           </div>
         </div>
-      </div>
+      </section>
 
       {/* 정보 섹션 */}
-      <div className="bg-white rounded-lg shadow p-6">
-        <Link to="/information" className="text-2xl font-bold hover:underline">
-          정보 ▸
-        </Link>
-        <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-8">
-          {/* 환율 */}
-          <div>
-            <h4 className="text-lg font-medium mb-2">환율</h4>
-            <div className="border rounded-md p-4 h-full min-h-[260px]">
+      <section className={`${cardCls} p-6`}>
+        {sectionTitle("정보", "/information")}
+
+        {/* lg부터: 좌측 420px + 우측 남은 영역 */}
+        <div className="mt-6 grid grid-cols-1 lg:grid-cols-[420px_minmax(0,1fr)] gap-6 md:gap-8 items-stretch">
+          {/* 환율: 고정폭 */}
+          <div className={` p-4 md:p-5`}>
+            <h4 className="text-base md:text-lg font-semibold mb-3 md:mb-4">환율</h4>
+            <div className="min-h-[260px]">
               <ExchangeRate />
             </div>
           </div>
-          {/* 날씨 */}
-          <div>
-            <h4 className="text-lg font-medium mb-2">날씨</h4>
-            <div className="border rounded-md p-4 h-full min-h-[260px]">
+
+          {/* 날씨: 남은 공간 전체, 슬라이더 안 보이게 클리핑 */}
+          <div className={` p-4 md:p-5`}>
+            <h4 className="text-base md:text-lg font-semibold mb-3 md:mb-4">날씨</h4>
+            <div className="min-h-[260px] overflow-hidden rounded-md">
               <WeatherCard />
             </div>
           </div>
         </div>
-      </div>
-
+      </section>
     </div>
   );
 };

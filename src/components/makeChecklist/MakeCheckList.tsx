@@ -1,120 +1,178 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
-import ModifyCheckList, { type Item as ModifyItem } from './ModifyCheckList'
-import type { Item } from './ModifyCheckList'
-import { useChecklistCreator } from '../../hooks/useChecklistCreator'
-import { useRecommendItems } from '../../hooks/useRecommendItems'
-import {
-  computeLocalRecommendations,
-  mapRecommendationsToData,
-  type RecommendInputCore,
-  type RecommendedItem
-} from '../../hooks/recommendUtils'
-import { LOCAL_CATEGORIES } from '../../data/categories'
-import { Stepper } from './steps/Stepper'
-import { CityStep } from './steps/CityStep'
-import { DateStep } from './steps/DateStep'
-import { CompanionStep } from './steps/CompanionStep'
-import { PurposeStep } from './steps/PurposeStep'
-import { JPorPStep } from './steps/JPorPStep'
-import { TransportStep } from './steps/TransportStep'
-import { ActivitiesStep } from './steps/ActivitiesStep'
-import { MinimalStep } from './steps/MinimalStep'
-import { ExchangeStep } from './steps/ExchangeStep'
-import { ItemsStep } from './steps/ItemsStep'
-import type { ApiCategory } from './steps/ItemsStep'
+// src/components/makeChecklist/MakeCheckList.tsx
+import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import ModifyCheckList, { type Item as EditorItem } from './ModifyCheckList';
+import { useChecklistCreator } from '../../hooks/useChecklistCreator';
+import { useRecommendItems } from '../../hooks/useRecommendItems';
+import { Stepper } from './steps/Stepper';
+import { CityStep } from './steps/CityStep';
+import { DateStep } from './steps/DateStep';
+import { CompanionStep } from './steps/CompanionStep';
+import { PurposeStep } from './steps/PurposeStep';
+import { JPorPStep } from './steps/JPorPStep';
+import { TransportStep } from './steps/TransportStep';
+import { ActivitiesStep } from './steps/ActivitiesStep';
+import { MinimalStep } from './steps/MinimalStep';
+import { ExchangeStep } from './steps/ExchangeStep';
+import { ItemsStep } from './steps/ItemsStep';
+import type { ApiCategory } from './steps/ItemsStep';
 
-type Message = { sender: 'bot' | 'user'; text: string }
-type SelectedItem = { text: string; category: string; source: 'api' | 'fallback' }
+type Message = { sender: 'bot' | 'user'; text: string };
 
-const PURPOSE_OPTIONS = ['힐링','액티비티','비즈니스','문화탐방','캠핑']
-const TRANSPORT_OPTIONS = ['렌트','대중교통']
-const ACTIVITY_OPTIONS = ['등산','바다 수영','맛집 탐방','유적지 탐방']
-const COMPANION_OPTIONS = ['유아','미성년자','노인','반려 동물']
-const MINIMAL_ITEMS = ['여권','충전기','선크림']
+// 화면에서 사용하는 선택 아이템
+type UISelected = {
+  itemId: number;
+  categoryLabel: string;
+  itemLabel: string;
+  source: 'api';
+};
+type StepSelectedItem = { id?: number; text: string; category: string; source: 'api' };
 
+const PURPOSE_OPTIONS = ['힐링', '액티비티', '비즈니스', '문화탐방', '캠핑'];
+const TRANSPORT_OPTIONS = ['렌트', '대중교통'];
+const ACTIVITY_OPTIONS = ['등산', '바다 수영', '맛집 탐방', '유적지 탐방'];
+const COMPANION_OPTIONS = ['유아', '미성년자', '노인', '반려 동물'];
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000';
 
 function formatYMD(d: Date) {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${dd}`
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
 }
 
+// 목적 → 백엔드 TravelType enum으로 매핑
+function toTravelType(purpose: string): 'ACTIVITY' | 'RECREATION' | 'EXPLORATION' | 'BUSINESS' {
+  switch (purpose) {
+    case '액티비티':
+      return 'ACTIVITY';
+    case '힐링':
+      return 'RECREATION';
+    case '문화탐방':
+      return 'EXPLORATION';
+    case '비즈니스':
+      return 'BUSINESS';
+    case '캠핑':
+      return 'ACTIVITY';
+    default:
+      return 'ACTIVITY';
+  }
+}
 
 export default function MakeCheckList() {
-   const navigate = useNavigate()
+  const navigate = useNavigate();
+  const location = useLocation();
 
-  // 1. 챗봇 상태 및 메시지
-   const [step, setStep] = useState<
-    | 'city' | 'date' | 'companion' | 'purpose' | 'jp' | 'jp-custom'
-    | 'transport' | 'activities' | 'minimal' | 'exchange' | 'items' | 'done'
-  >('city')
+  /* ───────────────────────────────── 0) 로그인 가드 ───────────────────────────────── */
+  const [authChecking, setAuthChecking] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        // httpOnly 쿠키 인증 지원: credentials: 'include'
+        // 토큰이 있으면 부가적으로 Authorization 헤더를 붙임(있으면 사용, 없어도 OK)
+        const token =
+          localStorage.getItem('token') ||
+          localStorage.getItem('jwt') ||
+          '';
+
+        const res = await fetch(`${API_BASE}/auth/me`, {
+          method: 'GET',
+          credentials: 'include',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+
+        if (res.status === 401) {
+          alert('로그인이 필요합니다.');
+          navigate('/login', {
+            replace: true,
+            state: { from: { pathname: location.pathname } },
+          });
+          return;
+        }
+        // 200/204/403/404/기타는 통과 (오탐 방지)
+      } catch (e) {
+        // 네트워크 오류도 통과 (서비스 다운 시 작성 자체는 가능하도록)
+        console.warn('[auth check skipped]', e);
+      } finally {
+        if (alive) setAuthChecking(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [navigate, location.pathname]);
+
+  /* ───────────────────────────────── 1) 스텝 & 메시지 ─────────────────────────────── */
+  const [step, setStep] = useState<
+    | 'city'
+    | 'date'
+    | 'companion'
+    | 'purpose'
+    | 'jp'
+    | 'transport'
+    | 'activities'
+    | 'minimal'
+    | 'exchange'
+    | 'items'
+    | 'done'
+  >('city');
+
   const [messages, setMessages] = useState<Message[]>([
-    { sender: 'bot', text: '여행할 도시를 입력해주세요.' }
-  ])
+    { sender: 'bot', text: '여행할 도시를 입력해주세요.' },
+  ]);
   const addMsg = (m: Message) =>
-    setMessages(prev => {
+    setMessages((prev) => {
       if (
         prev.length &&
         prev[prev.length - 1].text === m.text &&
         prev[prev.length - 1].sender === m.sender
       ) {
-        return prev
+        return prev;
       }
-      return [...prev, m]
-    })
-  // 2. 체크리스트 생성 훅
- const {
-    cities,
-    citiesLoading,
-    citiesError,
-    catalogLoading,
-    createChecklist,
-    creating,
-    createError,
-  } = useChecklistCreator()
-  // 3. 사용자 선택 값
-  const [city, setCity] = useState<{ cityId: number; cityName: string } | null>(null)
-  const [departureDate, setDepartureDate] = useState<Date>()
-  const [arrivalDate, setArrivalDate] = useState<Date>()
-  const [purpose, setPurpose] = useState('')
-  const [jpType, setJpType] = useState<'J' | 'P' | ''>('')
-  const [transport, setTransport] = useState('')
-  const [activities, setActivities] = useState<string[]>([])
-  const [minimalPack, setMinimalPack] = useState<boolean | null>(null)
-  const [exchange, setExchange] = useState<boolean | null>(null)
-  const [companions, setCompanions] = useState<string[]>([])
-  const userTouchedRef = useRef(false)
-  const [fallbackAnnounced, setFallbackAnnounced] = useState(false)
+      return [...prev, m];
+    });
 
+  /* ───────────────────────────────── 2) 생성 훅 ──────────────────────────────────── */
+  const { cities, citiesLoading, citiesError, creating, createError } = useChecklistCreator();
 
-  // 4. 추천된 아이템 상태
-  const [selectedItems, setSelectedItems] = useState<RecommendedItem[]>([])
-  const [customItem, setCustomItem] = useState('')
-  const [customItems, setCustomItems] = useState<string[]>([])
+  /* ───────────────────────────────── 3) 사용자 선택값 ───────────────────────────── */
+  const [city, setCity] = useState<{ cityId: number; cityName: string } | null>(null);
+  const [departureDate, setDepartureDate] = useState<Date>();
+  const [arrivalDate, setArrivalDate] = useState<Date>();
+  const [purpose, setPurpose] = useState('');
+  const [jpType, setJpType] = useState<'J' | 'P' | ''>('');
+  const [transport, setTransport] = useState('');
+  const [activities, setActivities] = useState<string[]>([]);
+  const [minimalPack, setMinimalPack] = useState<boolean | null>(null);
+  const [exchange, setExchange] = useState<boolean | null>(null);
+  const [companions, setCompanions] = useState<string[]>([]);
+  const userTouchedRef = useRef(false);
 
+  /* ───────────────────────────────── 4) 선택 아이템 ─────────────────────────────── */
+  const [selectedItems, setSelectedItems] = useState<UISelected[]>([]);
 
-  // 5. editor 모드 전환용 state
-  const [showEditor, setShowEditor] = useState(false)
+  /* ───────────────────────────────── 5) 에디터 모드 ─────────────────────────────── */
+  const [showEditor, setShowEditor] = useState(false);
   const [editorData, setEditorData] = useState<{
-    title: string
-    startDate: string
-    endDate: string
-    items: Omit<Item, 'id' | 'checked'>[]
-  } | null>(null)
+    title: string;
+    startDate: string;
+    endDate: string;
+    items: EditorItem[];
+  } | null>(null);
 
-
-  // 6. API 추천 훅
+  /* ───────────────────────────────── 6) 추천 훅 ─────────────────────────────────── */
   const {
-    recommended: apiRecommended,
     raw: apiRecommendedRaw,
+    catalog: apiCatalog,
     loading: recommendLoading,
+    recommendedIds,
     error: recommendError,
-    markUserTouched
+    markUserTouched,
   } = useRecommendItems({
     travelStart: departureDate ? formatYMD(departureDate) : '',
-    travelEnd:   arrivalDate   ? formatYMD(arrivalDate)   : '',
+    travelEnd: arrivalDate ? formatYMD(arrivalDate) : '',
     purpose,
     transport,
     activities,
@@ -123,253 +181,235 @@ export default function MakeCheckList() {
     companions,
     jpType,
     step,
-    jwt: localStorage.getItem('jwt') || ''
-  })
+    jwt: localStorage.getItem('jwt') || '',
+  });
 
-   // 7. “API → state” 매핑 및 로컬 fallback
-  const fallbackRecs = computeLocalRecommendations({
-    purpose,
-    transport,
-    activities,
-    minimalPack,
-    exchange,
-    companions
-  }).map(text => ({
-    categoryLabel: '기타' as const,
-    itemLabel: text,
-    source: 'fallback' as const
-  }))
-
-
-  // 7. API 추천 → selectedItems 세팅
-  useEffect(() => {
-    // 사용자 직접 토글 이후에는 자동 업데이트하지 않음
-    if (userTouchedRef.current) return
-
-    // 1) API에서 실제 추천 받았으면 화면에 반영
-    if (apiRecommendedRaw.length > 0) {
-      const mappedApi: RecommendedItem[] = apiRecommendedRaw.flatMap(cat =>
-        cat.items.map(item => ({
-          categoryLabel: cat.categoryLabel,
-          itemLabel:   item.itemLabel,
-          source:      'api' as const
+  // 화면에 보여줄 카테고리(추천 없으면 카탈로그로 폴백)
+  const categoriesForUI: ApiCategory[] = useMemo(
+    () =>
+      (apiRecommendedRaw.length ? apiRecommendedRaw : apiCatalog)
+        .map((c) => ({
+          categoryLabel: c.categoryLabel || '기타',
+          items: c.items
+            .map((i) => ({
+              itemId: Number((i as any).itemId),
+              itemLabel: String((i as any).itemLabel ?? ''),
+            }))
+            .filter((i) => Number.isFinite(i.itemId) && i.itemLabel.length > 0),
         }))
-      )
-      setSelectedItems(mappedApi)
-      return
-    }
+        .filter((c) => c.items.length > 0),
+    [apiRecommendedRaw, apiCatalog]
+  );
 
-    // 2) API 비었으면 로컬 fallback 적용 (한 번만)
-    if (!fallbackAnnounced && minimalPack != null && exchange != null) {
-      setSelectedItems(fallbackRecs)
-      setFallbackAnnounced(true)
-    }
-  }, [
-    apiRecommendedRaw,
-    fallbackRecs,
-    fallbackAnnounced,
-    minimalPack,
-    exchange
-  ])
-
-
-   // 8. 추천 토글
-  const toggleItem = (it: RecommendedItem) => {
-    markUserTouched()
-    userTouchedRef.current = true
-    setFallbackAnnounced(false)
-    setSelectedItems(prev => {
-      const exists = prev.some(x =>
-        x.itemLabel === it.itemLabel && x.categoryLabel === it.categoryLabel
-      )
-      if (exists) {
-        return prev.filter(x =>
-          !(x.itemLabel === it.itemLabel && x.categoryLabel === it.categoryLabel)
-        )
+  // label → id 보조 탐색(추천 목록에서만)
+  const resolveItemId = useCallback(
+    (categoryLabel: string, itemLabel: string): number | undefined => {
+      for (const c of apiRecommendedRaw) {
+        if (c.categoryLabel === categoryLabel) {
+          const f = c.items.find((i) => i.itemLabel === itemLabel);
+          if (f) return f.itemId;
+        }
       }
-      return [...prev, it]
-    })
-  }
+      return undefined;
+    },
+    [apiRecommendedRaw]
+  );
 
+  // 추천 초기 선택(사용자 조작 전 1회)
+  useEffect(() => {
+    if (userTouchedRef.current) return;
 
-  // 10. 스텝 핸들러들 (생략 없이 동일하게)
+    if (apiRecommendedRaw.length > 0) {
+      const mapped: UISelected[] = apiRecommendedRaw.flatMap((cat) =>
+        cat.items.map((it) => ({
+          categoryLabel: cat.categoryLabel,
+          itemId: it.itemId,
+          itemLabel: it.itemLabel,
+          source: 'api',
+        }))
+      );
+      setSelectedItems(mapped);
+      return;
+    }
+
+    if (recommendedIds.size > 0 && apiCatalog.length > 0) {
+      const mappedFromIds: UISelected[] = apiCatalog.flatMap((cat) =>
+        cat.items
+          .filter((it) => recommendedIds.has(Number((it as any).itemId)))
+          .map((it) => ({
+            categoryLabel: cat.categoryLabel,
+            itemId: Number((it as any).itemId),
+            itemLabel: String((it as any).itemLabel),
+            source: 'api',
+          }))
+      );
+      setSelectedItems(mappedFromIds);
+      return;
+    }
+
+    setSelectedItems([]);
+  }, [apiRecommendedRaw, recommendedIds, apiCatalog]);
+
+  // 토글
+  const toggleItem = (it: UISelected) => {
+    markUserTouched();
+    userTouchedRef.current = true;
+
+    if (!it.itemId) {
+      const id = resolveItemId(it.categoryLabel, it.itemLabel);
+      if (id) it = { ...it, itemId: id };
+    }
+    if (!it.itemId) return;
+
+    setSelectedItems((prev) => {
+      const exists = prev.some((x) => x.itemId === it.itemId);
+      return exists ? prev.filter((x) => x.itemId !== it.itemId) : [...prev, it];
+    });
+  };
+
+  /* ───────────────────────────────── 핸들러 ─────────────────────────────────────── */
   const handleSelectCity = (c: { cityId: number; cityName: string }) => {
-    setCity(c)
-    addMsg({ sender: 'user', text: c.cityName })
-    addMsg({ sender: 'bot', text: '출발/도착일을 선택해주세요.' })
-    setStep('date')
-  }
+    setCity(c);
+    addMsg({ sender: 'user', text: c.cityName });
+    addMsg({ sender: 'bot', text: '출발/도착일을 선택해주세요.' });
+    setStep('date');
+  };
+
   const handleSelectDates = (d1?: Date, d2?: Date) => {
-    if (d1) setDepartureDate(d1)
-    if (d2 && departureDate) {
-      setArrivalDate(d2)
-      addMsg({ sender: 'user', text: `${formatYMD(departureDate)} ~ ${formatYMD(d2)}` })
-      addMsg({ sender: 'bot', text: '동행인을 선택해주세요.' })
-      setStep('companion')
+    if (d1) setDepartureDate(d1);
+    if (d2 && (d1 || departureDate)) {
+      setArrivalDate(d2);
+      const s = formatYMD(d1 ?? (departureDate as Date));
+      const e = formatYMD(d2);
+      addMsg({ sender: 'user', text: `${s} ~ ${e}` });
+      addMsg({ sender: 'bot', text: '동행인을 선택해주세요.' });
+      setStep('companion');
     }
-  }
+  };
+
+  const toggleCompanion = (c: string) =>
+    setCompanions((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]));
   const handleCompanionNext = () => {
-    addMsg({ sender: 'user', text: companions.length ? companions.join(', ') : '없음' })
-    addMsg({ sender: 'bot', text: '여행 목적을 선택해주세요.' })
-    setStep('purpose')
-  }
+    addMsg({ sender: 'user', text: companions.length ? companions.join(', ') : '없음' });
+    addMsg({ sender: 'bot', text: '여행 목적을 선택해주세요.' });
+    setStep('purpose');
+  };
+
   const handlePurpose = (opt: string) => {
-    setPurpose(opt)
-    addMsg({ sender: 'user', text: opt })
-    addMsg({ sender: 'bot', text: 'J(직접) 또는 P(추천)을 선택하세요.' })
-    setStep('jp')
-  }
-  const handleJp = (t: 'J' | 'P') => {
-    setJpType(t)
-    addMsg({ sender: 'user', text: t })
-    if (t === 'J') {
-      addMsg({ sender: 'bot', text: '직접 입력 준비물을 적어주세요.' })
-      setStep('jp-custom')
-    } else {
-      addMsg({ sender: 'bot', text: '교통수단을 선택해주세요.' })
-      setStep('transport')
-    }
-  }
-  const handleTransport = (opt: string) => {
-    setTransport(opt)
-    addMsg({ sender: 'user', text: opt })
-    addMsg({ sender: 'bot', text: '활동을 선택해주세요.' })
-    setStep('activities')
-  }
-  const handleActivitiesNext = () => {
-    addMsg({ sender: 'user', text: activities.join(', ') || '없음' })
-    addMsg({ sender: 'bot', text: '짐을 최소화하시겠습니까?' })
-    setStep('minimal')
-  }
-  const handleMinimal = (yes: boolean) => {
-    setMinimalPack(yes)
-    addMsg({ sender: 'user', text: yes ? '예' : '아니요' })
-    addMsg({ sender: 'bot', text: '환전이 필요하신가요?' })
-    setStep('exchange')
-  }
-  const handleExchange = (yes: boolean) => {
-    setExchange(yes)
-    addMsg({ sender: 'user', text: yes ? '예' : '아니요' })
-    addMsg({ sender: 'bot', text: '추천 준비물을 선택해주세요.' })
-    setStep('items')
-  }
-  const addCustomAndFinish = () => {
-    if (!customItem.trim()) return
-    setCustomItems(p => [...p, customItem.trim()])
-    setCustomItem('')
-  }
-  const finishCustom = () => {
-    addMsg({ sender: 'user', text: customItems.join(', ') || '없음' })
-    goToEditor()
-  }
-  const toggleCompanion = (c: string) => setCompanions(p => p.includes(c) ? p.filter(x => x !== c) : [...p, c])
-  const toggleActivity = (a: string) => setActivities(p => p.includes(a) ? p.filter(x => x !== a) : [...p, a])
+    setPurpose(opt);
+    addMsg({ sender: 'user', text: opt });
+    addMsg({ sender: 'bot', text: 'J(직접) 또는 P(추천)을 선택하세요.' });
+    setStep('jp');
+  };
 
-
-// 11. 최종 finishItems → editorData 생성
+  // 완료 → 에디터 데이터
   const finishItems = () => {
-    const final = selectedItems.length > 0
-      ? selectedItems
-      : MINIMAL_ITEMS.map(t => ({ categoryLabel: '기타', itemLabel: t, source: 'fallback' }))
-    addMsg({ sender: 'user', text: final.map(x => x.itemLabel).join(', ') })
-    if (selectedItems.length === 0) {
-      addMsg({ sender: 'bot', text: `기본 추천 적용: ${MINIMAL_ITEMS.join(', ')}` })
+    if (jpType !== 'J' && selectedItems.length === 0) {
+      alert('아이템을 하나 이상 선택해 주세요.');
+      return;
     }
-    const title = `${city?.cityName || ''} ${purpose}`
-    const s = departureDate ? formatYMD(departureDate) : ''
-    const e = arrivalDate ? formatYMD(arrivalDate) : ''
-    const itemsArr = jpType === 'J'
-      ? customItems.map(t => ({ category: '기타', tag: '기타', text: t }))
-      : final.map(x => ({ category: x.categoryLabel, tag: '기타', text: x.itemLabel }))
-    setEditorData({ title, startDate: s, endDate: e, items: itemsArr })
-    setShowEditor(true)
-  }
-  const goToEditor = () => finishItems()
 
-  
-  // 12. ***handleSave*** (여기에 넣었습니다)
+    const final = selectedItems;
+    addMsg({ sender: 'user', text: final.map((x) => x.itemLabel).join(', ') });
+
+    const title = `${city?.cityName || ''} ${purpose}`;
+    const s = departureDate ? formatYMD(departureDate) : '';
+    const e = arrivalDate ? formatYMD(arrivalDate) : '';
+
+    // 에디터로 넘길 때 id 포함!
+    const itemsArr: EditorItem[] = final.map((x) => ({
+      id: x.itemId,
+      category: x.categoryLabel,
+      text: x.itemLabel,
+      tag: '기타',
+      checked: false,
+    }));
+
+    setEditorData({ title, startDate: s, endDate: e, items: itemsArr });
+    setShowEditor(true);
+  };
+
+  const goToEditorEmpty = () => {
+    const title = `${city?.cityName || ''} ${purpose}`;
+    const s = departureDate ? formatYMD(departureDate) : '';
+    const e = arrivalDate ? formatYMD(arrivalDate) : '';
+    setEditorData({ title, startDate: s, endDate: e, items: [] });
+    setShowEditor(true);
+  };
+
+  // 저장
   const handleSave = useCallback(
-    async (data: {
-      title: string
-      startDate: string
-      endDate: string
-      items: ModifyItem[]
-    }) => {
+    async (data: { title: string; startDate: string; endDate: string; items: EditorItem[] }) => {
       if (!city) {
-        alert('도시를 선택해주세요.')
-        return
+        alert('도시를 선택해주세요.');
+        return;
       }
-      if (catalogLoading) {
-        alert('준비물이 로딩 중입니다.')
-        return
-      }
-      // 1) selectedItems → API 스펙 items 배열 생성
-      // const payloadItems = selectedItems.map(sel => {
-      //   for (const cat of LOCAL_CATEGORIES) {
-      //     const found = cat.items.find(it => it.itemLabel === sel.itemLabel)
-      //     if (found && found.itemId != null) {
-      //       return {
-      //         itemId: found.itemId,
-      //         packingBag: 'HAND' as const,
-      //       }
-      //     }
-      //   }
-      //   return { itemId: null, packingBag: 'HAND' as const }
-      // })
 
-    const payloadItems = selectedItems.map(sel => {
-      for (const cat of LOCAL_CATEGORIES) {
-        const found = cat.items.find(it => it.itemLabel === sel.itemLabel)
-        if (found && found.itemId != null) {
-          return {
-            itemId: found.itemId,           // ← itemId → item
-            packingBag: 'HAND' as const,
-          }
-        }}
-      // 만약 itemId가 없는 경우엔 null 반환 후 필터링
-      console.warn('⚠️ itemId를 찾을 수 없습니다:', sel.itemLabel)
-          return null
-        }).filter((x): x is { itemId: number; packingBag: 'HAND' } => x !== null)
-      // 2) 전체 페이로드
+      // id → itemId 로 변환해서 전송
+      const payloadItems = (data.items || [])
+        .map((it) =>
+          it.id
+            ? { itemId: Number(it.id), packingBag: 'HAND' as const }
+            : null
+        )
+        .filter(Boolean) as { itemId: number; packingBag: 'HAND' }[];
+
       const payload = {
-
         title: data.title,
+        travelType: toTravelType(purpose),
         cityId: city.cityId,
         travelStart: `${data.startDate}T00:00:00.000Z`,
         travelEnd: `${data.endDate}T00:00:00.000Z`,
         items: payloadItems,
-      }
-        // travelType:
-    console.log(':앞쪽_화살표: payloadItems:', payloadItems)
-    console.log(':앞쪽_화살표: payload 전체:', payload)
+      };
+
       try {
-        await fetch('http://localhost:4000/my/checklists', {
+        const res = await fetch(`${API_BASE}/my/checklists`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            // Authorization: `Bearer ${localStorage.getItem('jwt')}`,
-          },
-          credentials : 'include',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
           body: JSON.stringify(payload),
-        })
-        alert('체크리스트 생성 완료')
-        console.log(payload)
-        // navigate('/mypage')
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err?.message || `HTTP ${res.status}`);
+        }
+        alert('체크리스트 생성 완료');
+        navigate('/mypage');
       } catch (err: any) {
-        alert('생성 실패: ' + err.message)
+        alert('생성 실패: ' + err.message);
       }
     },
-    [city, catalogLoading, selectedItems, navigate]
-  )
+    [city, purpose, navigate]
+  );
 
-  // 13. editor 모드 렌더링
+  const isFinishDisabled =
+    creating || recommendLoading || (jpType !== 'J' && selectedItems.length === 0);
+
+  const itemsForStep: StepSelectedItem[] = useMemo(
+    () =>
+      selectedItems.map((x) => ({
+        id: x.itemId,
+        text: x.itemLabel,
+        category: x.categoryLabel,
+        source: 'api',
+      })),
+    [selectedItems]
+  );
+
+  /* ───────────────────────────────── 로딩 가드 UI ──────────────────────────────── */
+  if (authChecking) {
+    return (
+      <div className="mx-auto my-12 max-w-[1000px]">
+        <div className="bg-white p-8 rounded-xl shadow flex items-center justify-center text-sm text-gray-500">
+          인증 상태 확인 중…
+        </div>
+      </div>
+    );
+  }
+
+  /* ───────────────────────────────── 본 UI (스텝 플로우) ───────────────────────── */
   if (showEditor && editorData) {
-    const cats: ApiCategory[] = apiRecommendedRaw.length > 0
-      ? apiRecommendedRaw.map(c => ({
-          categoryLabel: c.categoryLabel,
-          items: c.items.map(i => ({ itemLabel: i.itemLabel }))
-        }))
-      : LOCAL_CATEGORIES
     return (
       <ModifyCheckList
         initialTitle={editorData.title}
@@ -377,40 +417,25 @@ export default function MakeCheckList() {
         initialEndDate={editorData.endDate}
         initialItems={editorData.items}
         onSave={handleSave}
-        recommendedCategories={cats}
+        recommendedCategories={categoriesForUI}
       />
-    )
+    );
   }
-  const isFinishDisabled = Boolean(
-    creating ||
-    recommendLoading ||
-    catalogLoading ||
-    (recommendError && apiRecommended.length === 0 && selectedItems.length === 0)
-  )
-  // ItemsStep에 넘길 SelectedItem[]
-  const itemsForStep: SelectedItem[] = selectedItems.map(x => ({
-    text: x.itemLabel,
-    category: x.categoryLabel,
-    source: x.source
-  }))
-  // 14. 일반 모드 UI 반환
+
   return (
-    <div className="max-w-4xl mx-auto my-8">
+    <div className="mx-auto my-8">
       <h3 className="text-3xl font-bold text-center mb-6">체크리스트 만들기</h3>
-      <div className="bg-white p-6 rounded-xl shadow-lg">
+      <div className="bg-white p-6 rounded-xl shadow-lg max-w-[1000px] mx-auto">
         <Stepper current={step} />
-        {/* 메시지 로그 */}
+
         <div className="space-y-4 mb-6">
           {messages.map((m, i) => (
-            <div
-              key={i}
-              className={`flex ${m.sender === 'bot' ? 'justify-start' : 'justify-end'} `}
-            >
+            <div key={i} className={`flex ${m.sender === 'bot' ? 'justify-start' : 'justify-end'}`}>
               <div
                 className={`px-4 py-2 rounded-lg whitespace-pre-wrap ${
                   m.sender === 'bot'
-                    ? 'bg-gray-100 text-gray-800'
-                    : 'bg-red-500 text-white'
+                    ? 'bg-gray-100 text-gray-800 text-sm'
+                    : 'bg-red-500 text-white text-sm'
                 }`}
               >
                 {m.text}
@@ -418,7 +443,7 @@ export default function MakeCheckList() {
             </div>
           ))}
         </div>
-        {/* 스텝별 UI */}
+
         {step === 'city' && (
           <CityStep
             cities={cities}
@@ -428,107 +453,122 @@ export default function MakeCheckList() {
             error={citiesError}
           />
         )}
+
         {step === 'date' && (
           <DateStep
             departureDate={departureDate}
             arrivalDate={arrivalDate}
-            onSelectDeparture={d => handleSelectDates(d, arrivalDate)}
-            onSelectArrival={d => handleSelectDates(departureDate, d)}
+            onSelectDeparture={(d) => handleSelectDates(d, arrivalDate)}
+            onSelectArrival={(d) => handleSelectDates(departureDate, d)}
           />
         )}
+
         {step === 'companion' && (
           <CompanionStep
             companions={companions}
             options={COMPANION_OPTIONS}
-            toggleCompanion={toggleCompanion}
+            toggleCompanion={(c) =>
+              setCompanions((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]))
+            }
             onNext={handleCompanionNext}
           />
         )}
+
         {step === 'purpose' && (
-          <PurposeStep
-            purpose={purpose}
-            options={PURPOSE_OPTIONS}
-            onSelectPurpose={handlePurpose}
+          <PurposeStep purpose={purpose} options={PURPOSE_OPTIONS} onSelectPurpose={handlePurpose} />
+        )}
+
+        {step === 'jp' && (
+          <JPorPStep
+            jpType={jpType}
+            onSelect={(t) => {
+              setJpType(t);
+              addMsg({ sender: 'user', text: t });
+              if (t === 'J') {
+                setMinimalPack(false);
+                setExchange(false);
+                goToEditorEmpty();
+              } else {
+                addMsg({ sender: 'bot', text: '교통수단을 선택해주세요.' });
+                setStep('transport');
+              }
+            }}
           />
         )}
-        {step === 'jp' && <JPorPStep jpType={jpType} onSelect={handleJp} />}
-        {step === 'jp-custom' && (
-          <div className="space-y-4">
-            <div className="flex gap-2">
-              <input
-                className="flex-1 border rounded px-3 py-2"
-                placeholder="직접 입력할 준비물"
-                value={customItem}
-                onChange={e => setCustomItem(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && addCustomAndFinish()}
-              />
-              <button
-                className="bg-red-500 text-white px-4 py-2 rounded"
-                onClick={addCustomAndFinish}
-              >
-                추가
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {customItems.map(it => (
-                <div
-                  key={it}
-                  className="px-3 py-1 bg-gray-100 rounded-full flex items-center gap-2"
-                >
-                  {it} <button onClick={() => setCustomItems(p => p.filter(x => x !== it))}>✕</button>
-                </div>
-              ))}
-            </div>
-            <button
-              className="bg-red-500 text-white px-6 py-2 rounded-full ml-auto block"
-              onClick={finishCustom}
-            >
-              완료
-            </button>
-          </div>
-        )}
+
         {step === 'transport' && (
           <TransportStep
             transport={transport}
             options={TRANSPORT_OPTIONS}
-            onSelectTransport={handleTransport}
+            onSelectTransport={(opt) => {
+              setTransport(opt);
+              addMsg({ sender: 'user', text: opt });
+              addMsg({ sender: 'bot', text: '활동을 선택해주세요.' });
+              setStep('activities');
+            }}
           />
         )}
+
         {step === 'activities' && (
           <ActivitiesStep
             activities={activities}
             options={ACTIVITY_OPTIONS}
-            toggleActivity={toggleActivity}
-            onNext={handleActivitiesNext}
+            toggleActivity={(a) =>
+              setActivities((p) => (p.includes(a) ? p.filter((x) => x !== a) : [...p, a]))
+            }
+            onNext={() => {
+              addMsg({ sender: 'user', text: activities.join(', ') || '없음' });
+              addMsg({ sender: 'bot', text: '짐을 최소화하시겠습니까?' });
+              setStep('minimal');
+            }}
           />
         )}
+
         {step === 'minimal' && (
-          <MinimalStep minimalPack={minimalPack} onSelect={handleMinimal} />
+          <MinimalStep
+            minimalPack={minimalPack}
+            onSelect={(yes) => {
+              setMinimalPack(yes);
+              addMsg({ sender: 'user', text: yes ? '예' : '아니요' });
+              addMsg({ sender: 'bot', text: '환전이 필요하신가요?' });
+              setStep('exchange');
+            }}
+          />
         )}
+
         {step === 'exchange' && (
-          <ExchangeStep exchange={exchange} onSelect={handleExchange} />
+          <ExchangeStep
+            exchange={exchange}
+            onSelect={(yes) => {
+              setExchange(yes);
+              addMsg({ sender: 'user', text: yes ? '예' : '아니요' });
+              addMsg({ sender: 'bot', text: '추천 준비물을 선택해주세요.' });
+              setStep('items');
+            }}
+          />
         )}
+
         {step === 'items' && (
           <ItemsStep
-            categories={
-              apiRecommendedRaw.length > 0
-                ? apiRecommendedRaw.map(c => ({
-                    categoryLabel: c.categoryLabel,
-                    items: c.items.map(i => ({ itemLabel: i.itemLabel }))
-                  }))
-                : LOCAL_CATEGORIES
-            }
+            categories={categoriesForUI}
             selectedItems={itemsForStep}
-            toggleItem={si => toggleItem({ categoryLabel: si.category, itemLabel: si.text, source: si.source })}
+            toggleItem={(si) =>
+              toggleItem({
+                categoryLabel: si.category,
+                itemLabel: si.text,
+                itemId: si.id ?? 0,
+                source: 'api',
+              } as UISelected)
+            }
             finishItems={finishItems}
             isFinishDisabled={isFinishDisabled}
-            minimalPack={!!minimalPack}
+            minimalPack={minimalPack}
           />
         )}
-        {createError && (
-          <div className="text-red-500 mt-4">{createError.message}</div>
-        )}
+
+        {createError && <div className="text-red-500 mt-4">{createError.message}</div>}
+        {recommendError && <div className="text-red-500 mt-2">{recommendError}</div>}
       </div>
     </div>
-  )
+  );
 }

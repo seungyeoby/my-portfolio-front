@@ -1,6 +1,7 @@
 /* src/pages/Signup.tsx */
 import React, { useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import axios from "axios";
 import { AUTH_URL } from "../utils/api";
 
 interface FormState {
@@ -78,171 +79,195 @@ export default function Signup() {
       birthDate: `${form.birthYear}-${form.birthMonth.padStart(2, "0")}-${form.birthDay.padStart(2, "0")}`,
       gender: form.gender,
       authority: "USER",
-      // profilePhoto: form.profilePhoto,  // 백엔드가 지원 시 주석 해제
     };
 
     try {
-      const res = await fetch(`${AUTH_URL}/sign-up`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",       // 쿠키 전달을 위해 include 설정
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const errorJson = await res.json();
-        console.error("Signup failed:", errorJson);
-        setError(errorJson.message || "회원가입에 실패했습니다.");
-        return;
-      }
-
+      await axios.post(
+        `${AUTH_URL}/sign-up`,
+        payload,
+        {
+          headers: { "Content-Type": "application/json" },
+          withCredentials: true,
+        }
+      );
       alert("회원가입 성공! 로그인 페이지로 이동합니다.");
       navigate("/login");
-    } catch (err) {
-      console.error("Signup error:", err);
-      setError("서버 연결에 실패했습니다.");
+    } catch (err: any) {
+      if (err.response) {
+        setError(err.response.data?.message || "회원가입에 실패했습니다.");
+      } else {
+        console.error("Signup error:", err);
+        setError("서버 연결에 실패했습니다.");
+      }
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100">
-      <form
-        onSubmit={handleSignup}
-        className="w-full max-w-md bg-white p-8 rounded shadow"
-      >
-        <h2 className="text-2xl font-bold mb-6 text-center">회원가입</h2>
-        {/* 프로필 이미지 */}
-        <div className="flex justify-center mb-4">
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            className="cursor-pointer"
-          >
-            <img
-              src={
-                form.profilePhoto ||
-                "https://cdn-icons-png.flaticon.com/512/847/847969.png"
-              }
-              alt="profile"
-              className="w-20 h-20 rounded-full border-2 object-cover"
+    <div className="flex items-center justify-center bg-[#FEFEFE] text-gray-800">
+      <div className="w-full max-w-[500px] p-8 bg-white rounded-lg shadow-md mx-4">
+        <h1 className="text-lg font-bold text-center mb-6">
+          Check.On 회원가입
+        </h1>
+        <form onSubmit={handleSignup} className="space-y-6">
+          {/* 프로필 이미지 */}
+          <div className="flex justify-center">
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="cursor-pointer mb-1"
+            >
+              <img
+                src={
+                  form.profilePhoto ||
+                  "https://cdn-icons-png.flaticon.com/512/847/847969.png"
+                }
+                alt="profile"
+                className="w-40 h-40 rounded-full border-2 object-cover"
+              />
+            </div>
+            <input
+              type="file"
+              accept="image/*"
+              ref={fileInputRef}
+              onChange={handleImageChange}
+              className="hidden"
             />
           </div>
-          <input
-            type="file"
-            accept="image/*"
-            ref={fileInputRef}
-            onChange={handleImageChange}
-            className="hidden"
-          />
-        </div>
-        {/* 이메일 */}
-        <div className="mb-4">
-          <label htmlFor="email" className="block mb-1">
-            이메일
-          </label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            value={form.email}
-            onChange={handleChange}
-            className="w-full p-2 border rounded"
-            required
-          />
-        </div>
-        {/* 비밀번호 */}
-        <div className="mb-4">
-          <label htmlFor="password" className="block mb-1">
-            비밀번호
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            value={form.password}
-            onChange={handleChange}
-            className="w-full p-2 border rounded"
-            required
-          />
-        </div>
-        {/* 비밀번호 확인 */}
-        <div className="mb-4">
-          <label htmlFor="confirmPassword" className="block mb-1">
-            비밀번호 확인
-          </label>
-          <input
-            id="confirmPassword"
-            name="confirmPassword"
-            type="password"
-            value={form.confirmPassword}
-            onChange={handleChange}
-            className="w-full p-2 border rounded"
-            required
-          />
-        </div>
-        {/* 닉네임 */}
-        <div className="mb-4">
-          <label htmlFor="nickname" className="block mb-1">
-            닉네임
-          </label>
-          <input
-            id="nickname"
-            name="nickname"
-            type="text"
-            value={form.nickname}
-            onChange={handleChange}
-            className="w-full p-2 border rounded"
-            required
-          />
-        </div>
-        {/* 생년월일 */}
-        <div className="mb-4">
-          <label className="block mb-1">생년월일</label>
-          <div className="flex gap-2">
-            {['birthYear', 'birthMonth', 'birthDay'].map((field, idx) => (
-              <select
-                key={field}
-                name={field}
-                value={(form as any)[field]}
-                onChange={handleChange}
-                className="flex-1 p-2 border rounded"
-                required
-              >
-                <option value="">{idx === 0 ? '년' : idx === 1 ? '월' : '일'}</option>
-                {Array.from({ length: idx === 0 ? 100 : idx === 1 ? 12 : 31 }).map((_, i) => {
-                  const val = idx === 0 ? 2025 - i : i + 1;
-                  return (
-                    <option key={val} value={`${val}`}>{val}</option>
-                  );
-                })}
-              </select>
-            ))}
+
+          {/* 이메일 */}
+          <div>
+            <label htmlFor="email" className="block mb-1 text-xs font-semibold">
+              이메일
+            </label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              value={form.email}
+              onChange={handleChange}
+              placeholder="예) test123@check.com"
+              className="w-full border-b-2 border-neutral-500 py-2 px-1 text-xs focus:outline-none"
+              required
+            />
           </div>
-        </div>
-        {/* 성별 */}
-        <div className="mb-4">
-          <label className="block mb-1">성별</label>
-          <div className="flex gap-4">
-            {[{ label: '남자', value: 'MALE' }, { label: '여자', value: 'FEMALE' }, { label: '선택 안함', value: 'NONSPECIFIED' }].map(opt => (
-              <label key={opt.value} className="flex items-center gap-1">
-                <input
-                  type="radio"
-                  name="gender"
-                  value={opt.value}
-                  checked={form.gender === opt.value}
+
+          {/* 비밀번호 */}
+          <div>
+            <label htmlFor="password" className="block mb-1 text-xs font-semibold">
+              비밀번호
+            </label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              value={form.password}
+              onChange={handleChange}
+              className="w-full border-b-2 border-neutral-500 py-2 px-1 text-xs focus:outline-none"
+              required
+            />
+          </div>
+
+          {/* 비밀번호 확인 */}
+          <div>
+            <label htmlFor="confirmPassword" className="block mb-1 text-xs font-semibold">
+              비밀번호 확인
+            </label>
+            <input
+              id="confirmPassword"
+              name="confirmPassword"
+              type="password"
+              value={form.confirmPassword}
+              onChange={handleChange}
+              className="w-full border-b-2 border-neutral-500 py-2 px-1 text-xs focus:outline-none"
+              required
+            />
+          </div>
+
+          {/* 닉네임 */}
+          <div>
+            <label htmlFor="nickname" className="block mb-1 text-xs font-semibold">
+              닉네임
+            </label>
+            <input
+              id="nickname"
+              name="nickname"
+              type="text"
+              value={form.nickname}
+              onChange={handleChange}
+              className="w-full border-b-2 border-neutral-500 py-2 px-1 text-xs focus:outline-none"
+              required
+            />
+          </div>
+
+          {/* 생년월일 */}
+          <div>
+            <label className="block mb-1 text-xs font-semibold">생년월일</label>
+            <div className="flex gap-2">
+              {['birthYear', 'birthMonth', 'birthDay'].map((field, idx) => (
+                <select
+                  key={field}
+                  name={field}
+                  value={(form as any)[field]}
                   onChange={handleChange}
-                />
-                {opt.label}
-              </label>
-            ))}
+                  className="flex-1 border-b-2 border-neutral-500 py-2 px-1 text-xs focus:outline-none"
+                  required
+                >
+                  <option value="">{idx === 0 ? '년' : idx === 1 ? '월' : '일'}</option>
+                  {Array.from({ length: idx === 0 ? 100 : idx === 1 ? 12 : 31 }).map((_, i) => {
+                    const val = idx === 0 ? 2025 - i : i + 1;
+                    return (
+                      <option key={val} value={`${val}`}>
+                        {val}
+                      </option>
+                    );
+                  })}
+                </select>
+              ))}
+            </div>
           </div>
-        </div>
-        {error && <p className="text-red-500 mb-4">{error}</p>}
-        <button
-          type="submit"
-          className="w-full py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
-        >
-          가입하기
-        </button>
-      </form>
+
+          {/* 성별 */}
+          <div>
+            <label className="block mb-1 text-xs font-semibold">성별</label>
+            <div className="flex gap-4 text-xs">
+              {[
+                { label: '남자', value: 'MALE' },
+                { label: '여자', value: 'FEMALE' },
+                { label: '선택 안함', value: 'NONSPECIFIED' },
+              ].map((opt) => (
+                <label key={opt.value} className="flex items-center gap-1">
+                  <input
+                    type="radio"
+                    name="gender"
+                    value={opt.value}
+                    checked={form.gender === opt.value}
+                    onChange={handleChange}
+                    className="accent-blue-500"
+                  />
+                  <span>{opt.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {error && (
+            <p className="text-red-500 text-xs text-center">{error}</p>
+          )}
+
+          <button
+            type="submit"
+            className="w-full py-2 bg-blue-500 text-white font-bold rounded-lg hover:bg-blue-600 text-sm"
+          >
+            가입하기
+          </button>
+
+          <p className="text-center text-sm mt-4">
+            이미 계정이 있으신가요?{" "}
+            <Link to="/login" className="text-blue-500 hover:underline">
+              로그인
+            </Link>
+          </p>
+        </form>
+      </div>
     </div>
   );
 }

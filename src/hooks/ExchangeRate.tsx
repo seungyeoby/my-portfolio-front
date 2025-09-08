@@ -1,7 +1,6 @@
 // ExchangeCard.tsx
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
-import type { AxiosResponse } from 'axios';
+import axios, { type AxiosResponse } from 'axios';
 import {
   ResponsiveContainer,
   LineChart,
@@ -13,11 +12,24 @@ import {
 } from 'recharts';
 import dayjs from 'dayjs';
 
+/** ===== 외부 API 전용 axios 인스턴스 (쿠키/Authorization 제거) ===== */
+const httpPublic = axios.create({ withCredentials: false });
+httpPublic.interceptors.request.use((config) => {
+  if (config.headers) {
+    delete (config.headers as any).Authorization;
+    delete (config.headers as any).authorization;
+    delete (config.headers as any).Cookie;
+    delete (config.headers as any).cookie;
+  }
+  return config;
+});
+
+/** ===== 타입 ===== */
 type FrankfurterHistoryResponse = {
   base: string;
   start_date: string;
   end_date: string;
-  rates: Record<string, { KRW?: number }>; // 날짜 문자열 -> { KRW: rate }
+  rates: Record<string, { KRW?: number }>;
 };
 
 type FrankfurterLatestResponse = {
@@ -26,10 +38,7 @@ type FrankfurterLatestResponse = {
   rates: { KRW?: number };
 };
 
-type Datum = {
-  date: string;
-  rate: number;
-};
+type Datum = { date: string; rate: number };
 
 const formatLargeRate = (rate: number) => rate.toFixed(2);
 
@@ -40,6 +49,8 @@ const ExchangeRate: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const ac = new AbortController();
+
     async function fetchData() {
       setLoading(true);
       setError(null);
@@ -47,24 +58,15 @@ const ExchangeRate: React.FC = () => {
         const today = dayjs().format('YYYY-MM-DD');
         const from = dayjs().subtract(30, 'day').format('YYYY-MM-DD');
 
-        // 과거 30일치 시계열 (Frankfurter)
+        // 과거 30일 시계열
         const historyUrl = `https://api.frankfurter.app/${from}..${today}`;
-        const historyRes: AxiosResponse<FrankfurterHistoryResponse> = await axios.get(
-          historyUrl,
-          {
-            params: {
-              from: 'JPY',
-              to: 'KRW',
-            },
-             withCredentials: false 
-          }
-        );
+        const historyRes: AxiosResponse<FrankfurterHistoryResponse> =
+          await httpPublic.get(historyUrl, {
+            params: { from: 'JPY', to: 'KRW' },
+            signal: ac.signal,
+          });
 
-        if (!historyRes.data || !historyRes.data.rates) {
-          throw new Error('시계열 응답 형식이 이상합니다.');
-        }
-
-        const list: Datum[] = Object.entries(historyRes.data.rates)
+        const list: Datum[] = Object.entries(historyRes.data?.rates ?? {})
           .sort(([a], [b]) => (a < b ? -1 : 1))
           .map(([date, rateObj]) => ({
             date,
@@ -74,41 +76,29 @@ const ExchangeRate: React.FC = () => {
         setData(list);
 
         // 최신 환율
-        const latestRes: AxiosResponse<FrankfurterLatestResponse> = await axios.get(
-          'https://api.frankfurter.app/latest',
-          {
-            params: {
-              from: 'JPY',
-              to: 'KRW',
-            },
-             withCredentials: false 
-          }
-        );
+        const latestRes: AxiosResponse<FrankfurterLatestResponse> =
+          await httpPublic.get('https://api.frankfurter.app/latest', {
+            params: { from: 'JPY', to: 'KRW' },
+            signal: ac.signal,
+          });
 
-        if (
-          latestRes.data &&
-          latestRes.data.rates &&
-          typeof latestRes.data.rates.KRW === 'number'
-        ) {
+        if (typeof latestRes.data?.rates?.KRW === 'number') {
           setCurrentRate(latestRes.data.rates.KRW);
         } else if (list.length > 0) {
           setCurrentRate(list[list.length - 1].rate);
         }
-
-        console.log('히스토리 응답:', historyRes.data);
-        console.log('최신 응답:', latestRes.data);
       } catch (e: any) {
-        console.error('fetch exchange history error:', e);
-        if (e.response) {
+        if (e?.name !== 'CanceledError') {
+          console.error('fetch exchange history error:', e);
           setError(
-            `API 응답 오류: ${e.response.status} ${JSON.stringify(
-              e.response.data
-            )}`
+            e?.response
+              ? `API 응답 오류: ${e.response.status} ${JSON.stringify(
+                  e.response.data
+                )}`
+              : e?.request
+              ? '요청은 갔지만 응답이 없습니다 (네트워크/CORS).'
+              : `오류: ${e?.message || '알 수 없는 오류'}`
           );
-        } else if (e.request) {
-          setError('요청은 갔지만 응답이 없습니다 (네트워크/CORS).');
-        } else {
-          setError(`오류: ${e.message}`);
         }
       } finally {
         setLoading(false);
@@ -116,6 +106,7 @@ const ExchangeRate: React.FC = () => {
     }
 
     fetchData();
+    return () => ac.abort();
   }, []);
 
   const trendLabel = (): string | null => {
@@ -129,9 +120,10 @@ const ExchangeRate: React.FC = () => {
   };
 
   return (
-    <div className="max-w-md mx-auto bg-gradient-to-br from-grey-900 to-grey-700 text-black rounded-lg overflow-hidden shadow-xl">
+    <div className="w-full bg-gradient-to-br from-gray-800 to-gray-900 text-white rounded-lg overflow-hidden shadow-lg">
       <div className="p-6">
         <div className="text-sm opacity-80">1 일본 엔 =</div>
+
         <div className="flex items-baseline gap-2">
           {loading || currentRate === null ? (
             <div className="text-5xl font-bold">로딩...</div>
@@ -144,56 +136,59 @@ const ExchangeRate: React.FC = () => {
             </>
           )}
         </div>
+
         <div className="text-xs mt-1 opacity-75">
-          {data && data.length > 0 && (
-            <>
-              {dayjs(data[data.length - 1].date).format('M월 D일')} 기준 · 과거 30일 추이
-            </>
-          )}
+          {data?.length ? (
+            <>{dayjs(data[data.length - 1].date).format('M월 D일')} 기준 · 과거 30일 추이</>
+          ) : null}
           {loading && ' 불러오는 중...'}
           {error && ` 오류: ${error}`}
         </div>
       </div>
 
-      <div className="h-48 px-2 pb-2">
+      {/* 그래프 */}
+      <div className="h-56 md:h-64 px-2 pb-2">
         {data && !loading && !error ? (
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data}>
-              <defs>
-                <linearGradient id="lineGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="rgba(255,255,255,0.9)" stopOpacity={0.9} />
-                  <stop offset="100%" stopColor="rgba(255,255,255,0)" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid stroke="rgba(255,255,255,0.1)" vertical={false} />
+              <CartesianGrid stroke="rgba(255,255,255,0.15)" vertical={false} />
               <XAxis
                 dataKey="date"
                 tickFormatter={(d) => dayjs(d).format('M/D')}
                 axisLine={false}
                 tickLine={false}
-                stroke="black"
+                stroke="#fff"
                 minTickGap={15}
               />
               <YAxis
                 domain={['dataMin', 'dataMax']}
+                allowDecimals
                 axisLine={false}
                 tickLine={false}
-                stroke="black"
-                tickFormatter={(v) => (typeof v === 'number' ? v.toFixed(2) : '')}
+                stroke="#fff"
+                tickFormatter={(v) =>
+                  typeof v === 'number' ? v.toFixed(2) : ''
+                }
                 width={60}
               />
               <Tooltip
-                contentStyle={{ background: 'rgba(0,0,0,0.8)', border: 'none' }}
+                contentStyle={{
+                  background: 'rgba(0,0,0,0.85)',
+                  border: 'none',
+                  color: '#fff',
+                }}
                 labelFormatter={(label) => dayjs(label).format('YYYY-MM-DD')}
-                formatter={(value: any) => [`${Number(value).toFixed(2)} KRW`, '환율']}
+                formatter={(value: any) => [
+                  `${Number(value).toFixed(2)} KRW`,
+                  '환율',
+                ]}
               />
               <Line
                 type="monotone"
                 dataKey="rate"
-                stroke= "red"
-                strokeWidth={2}
+                stroke="#f87171" // red-400 느낌
+                strokeWidth={2.5}
                 dot={false}
-                strokeOpacity={1}
                 activeDot={{ r: 6, strokeWidth: 2, fill: '#fff' }}
               />
             </LineChart>

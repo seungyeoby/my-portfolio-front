@@ -17,6 +17,8 @@ import ReviewDetail from "./pages/ReviewDetail";
 import CheckListWrapper from "./components/CheckListWrapper";
 
 import axios from 'axios'
+import ChecklistView from "./pages/shareCheckList/ChecklistView";
+import Footer from "./pages/layout/Footer";
 axios.defaults.withCredentials = true
 axios.defaults.baseURL      = 'http://localhost:4000'
 
@@ -32,6 +34,8 @@ export default function App() {
         <Route path="/information" element= {<Information/>}/>
         <Route path="/record" element={<Record />} />
         <Route path="/shareCheckList" element={<ShareCheckList />}/>
+        <Route path="/shareCheckList/:id" element={<ChecklistView />}/>
+        <Route path="/checklists/:id" element={<ChecklistView />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/account-recovery" element={<AccountRecovery />} />
         <Route path="/profile-edit" element={<ProfileEdit />} />
@@ -41,6 +45,8 @@ export default function App() {
         <Route path="/checkListReview" element={<CheckListWrapper />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
+
+      <Footer />
     </div>
   );
 }

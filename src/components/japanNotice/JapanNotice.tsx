@@ -57,7 +57,7 @@ const noticeItems = [
 const JapanNoticeCard: React.FC = () => {
   return (
     <div className="max-w-full mx-auto px-6 py-4">
-      <h1 className="text-xl font-bold mb-3">일본 유의사항</h1>
+      <h1 className="text-xl font-bold mb-3">Advices</h1>
       <div className="border-2  rounded-lg p-6 h-64 overflow-y-auto bg-white/90 shadow-inner">
         {noticeItems.map((section) => (
           <div key={section.title} className="mb-4">
